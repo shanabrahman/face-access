@@ -4091,7 +4091,16 @@ async function blobToBase64(blob) {
 }
 
 async function tick() {
-  if (busy || !cameraStream || !video.videoWidth) return;
+  if (busy || !cameraStream) return;
+  // Camera metadata can arrive just after video.play() resolves. Keep polling
+  // until dimensions are available instead of silently stopping recognition.
+  if (!video.videoWidth || !video.videoHeight) {
+    const generation = cameraGeneration;
+    recognitionTimer = setTimeout(() => {
+      if (generation === cameraGeneration && cameraStream) tick();
+    }, 150);
+    return;
+  }
   const generation = cameraGeneration;
   busy = true;
   try {
