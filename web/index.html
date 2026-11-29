@@ -4196,15 +4196,17 @@ async function decide(faces, frameBlob) {
     if (!current || face.score > current.score) detected.set(face.name, face);
   }
 
+  const now = Date.now();
+  // Keep a short confirmation window across an occasional missed camera frame.
+  // The server still validates three unique, fresh, chronological proofs.
   for (const [name, tracker] of attendanceTrackers) {
-    if (detected.has(name)) {
-      continue;
+    if (now - (tracker.lastProofAt || 0) > 8000) {
+      tracker.count = 0;
+      tracker.proofs = [];
+      tracker.photoBlob = null;
+      tracker.result = null;
+      tracker.attempted = false;
     }
-    tracker.count = 0;
-    tracker.proofs = [];
-    tracker.photoBlob = null;
-    tracker.result = null;
-    tracker.attempted = false;
   }
 
   if (detected.size === 0) {
@@ -4212,7 +4214,7 @@ async function decide(faces, frameBlob) {
     if (faces.some(face => face.name !== 'Unknown')) {
       setStatus('Attendance requires an active employee with recorded consent.', 'denied');
     } else if (faces.length > 0) setStatus('Face not registered for attendance.', 'denied');
-    else setStatus('Look at the camera');
+    else setStatus('Keep your face visible while confirmation completes.');
     return;
   }
 
@@ -4228,7 +4230,13 @@ async function decide(faces, frameBlob) {
       };
       attendanceTrackers.set(name, tracker);
     }
+    if (tracker.lastProofAt && Date.now() - tracker.lastProofAt > 8000) {
+      tracker.count = 0;
+      tracker.proofs = [];
+      tracker.attempted = false;
+    }
     tracker.photoBlob = frameBlob;
+    tracker.lastProofAt = Date.now();
 
     tracker.count++;
     tracker.proofs.push(face.proof);
