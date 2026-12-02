@@ -528,14 +528,11 @@ def save_recognition_proof(token, proof, database_path=DATABASE_FILE):
         )
 
 def employee_by_face_name_with_proof(face_name, token, proof, database_path=DATABASE_FILE):
-    """Fetch the employee and persist its single-use frame proof on one DB connection."""
+    """Fetch the employee and persist its single-use frame proof in one SQL round trip."""
     global _last_recognition_proof_cleanup
     key = "recognition_proof_" + hashlib.sha256(token.encode("utf-8")).hexdigest()
     value = json.dumps(proof, separators=(",", ":"))
     with connection(database_path) as db:
-        employee_row = db.execute(
-            "SELECT * FROM employees WHERE face_name = ?", (face_name,)
-        ).fetchone()
         now = time.monotonic()
         if now - _last_recognition_proof_cleanup >= 60:
             rows = db.execute(
@@ -553,11 +550,24 @@ def employee_by_face_name_with_proof(face_name, token, proof, database_path=DATA
             for expired_key in expired:
                 db.execute("DELETE FROM app_settings WHERE setting_key = ?", (expired_key,))
             _last_recognition_proof_cleanup = now
-        db.execute(
-            "INSERT INTO app_settings(setting_key, setting_value) VALUES (?, ?) "
-            "ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value",
-            (key, value),
-        )
+        employee_row = db.execute(
+            """
+            WITH employee AS MATERIALIZED (
+                SELECT * FROM employees WHERE face_name = ?
+            ),
+            saved AS (
+                INSERT INTO app_settings (setting_key, setting_value)
+                SELECT ?, ? WHERE EXISTS (SELECT 1 FROM employee)
+                ON CONFLICT (setting_key)
+                DO UPDATE SET setting_value = EXCLUDED.setting_value
+                RETURNING setting_key
+            )
+            SELECT employee.*
+            FROM employee
+            WHERE EXISTS (SELECT 1 FROM saved)
+            """,
+            (face_name, key, value),
+        ).fetchone()
         return dict(employee_row) if employee_row else None
 
 
