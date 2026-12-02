@@ -4148,6 +4148,11 @@ async function tick() {
     return;
   }
   const generation = cameraGeneration;
+  const frameStarted = performance.now();
+  let encodeMs = 0;
+  let requestMs = 0;
+  let decisionMs = 0;
+  let serverTiming = '';
   busy = true;
   try {
     const scale = Math.min(
@@ -4158,11 +4163,16 @@ async function tick() {
     grab.width = Math.round(video.videoWidth * scale);
     grab.height = Math.round(video.videoHeight * scale);
     grab.getContext('2d').drawImage(video, 0, 0, grab.width, grab.height);
+    const encodeStarted = performance.now();
     const blob = await new Promise(resolve => grab.toBlob(resolve, 'image/jpeg', 0.82));
+    encodeMs = performance.now() - encodeStarted;
     if (!blob) throw new Error('The live camera frame could not be encoded.');
     const form = new FormData();
     form.append('file', blob, 'frame.jpg');
+    const requestStarted = performance.now();
     const res = await fetch('/recognize', { method: 'POST', body: form });
+    requestMs = performance.now() - requestStarted;
+    serverTiming = res.headers.get('Server-Timing') || '';
     if (!res.ok) throw new Error(`${res.status} from ${res.url}: ${(await res.text()).slice(0, 80)}`);
     const data = await res.json();
     if (generation !== cameraGeneration || !cameraStream) return;
@@ -4170,12 +4180,23 @@ async function tick() {
     if (overlay.width !== grab.width) overlay.width = grab.width;
     if (overlay.height !== grab.height) overlay.height = grab.height;
     draw(faces);
+    const decisionStarted = performance.now();
     await decide(faces, blob);
+    decisionMs = performance.now() - decisionStarted;
   } catch (e) {
     if (generation === cameraGeneration && cameraStream) {
       setStatus('Server error: ' + e.message, 'denied');
     }
   } finally {
+    if (busy && generation === cameraGeneration) {
+      console.info('[PERF] camera-frame', {
+        encode_ms: Number(encodeMs.toFixed(1)),
+        recognize_round_trip_ms: Number(requestMs.toFixed(1)),
+        decision_ms: Number(decisionMs.toFixed(1)),
+        frame_total_ms: Number((performance.now() - frameStarted).toFixed(1)),
+        server_timing: serverTiming
+      });
+    }
     busy = false;
     if (generation === cameraGeneration && cameraStream) {
       recognitionTimer = setTimeout(tick, RECOGNITION_RETRY_MS);
