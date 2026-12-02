@@ -562,11 +562,17 @@ def employee_by_face_name_with_proof(face_name, token, proof, database_path=DATA
                 DO UPDATE SET setting_value = EXCLUDED.setting_value
                 RETURNING setting_key
             )
-            SELECT employee.*
+            SELECT employee.*,
+                   (
+                       SELECT time FROM access_events
+                       WHERE name = ? AND event = 'entry'
+                         AND status = 'granted' AND method = 'face'
+                       ORDER BY event_id DESC LIMIT 1
+                   ) AS latest_access_time
             FROM employee
             WHERE EXISTS (SELECT 1 FROM saved)
             """,
-            (face_name, key, value),
+            (face_name, key, value, face_name),
         ).fetchone()
         return dict(employee_row) if employee_row else None
 
