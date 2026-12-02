@@ -3766,6 +3766,13 @@ function setEmployeeNavigation(active) {
     button.hidden = active && button !== employeeNav;
   }
   employeeNav.textContent = active ? 'Employee Dashboard' : 'Employee Login';
+  syncNavigationGroups();
+}
+
+function syncNavigationGroups() {
+  for (const group of document.querySelectorAll('#navigation .nav-group')) {
+    group.hidden = ![...group.querySelectorAll('[data-view]')].some(button => !button.hidden);
+  }
 }
 
 function clearHrPersonalData() {
@@ -4393,6 +4400,7 @@ function setHodNavigation(active) {
     button.hidden = active && button !== hodNav;
   }
   hodNav.textContent = active ? 'HOD Dashboard' : 'HOD Login';
+  syncNavigationGroups();
 }
 
 async function loadHodAccounts() {
