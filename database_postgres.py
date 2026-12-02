@@ -1990,11 +1990,37 @@ def reconcile_daily_attendance_summaries(
         for row in rows:
             attendance = dict(row)
             attendance_class = classify_attendance(attendance)
-            movements = db.execute(
-                """SELECT action, occurred_at FROM attendance_movements
-                   WHERE attendance_id = ? ORDER BY occurred_at, movement_id""",
-                (attendance["attendance_id"],),
-            ).fetchall()
+            related_rows = db.execute(
+                """SELECT
+                       COALESCE((
+                           SELECT json_agg(json_build_object(
+                               'action', m.action, 'occurred_at', m.occurred_at
+                           ) ORDER BY m.occurred_at, m.movement_id)
+                           FROM attendance_movements m
+                           WHERE m.attendance_id = ?
+                       ), '[]'::json) AS movements,
+                       COALESCE((
+                           SELECT json_agg(json_build_object(
+                               'departure_time', o.departure_time,
+                               'return_time', o.return_time
+                           ))
+                           FROM offsite_meeting_records o
+                           WHERE o.employee_id = ? AND o.attendance_date = ?
+                             AND o.status = 'approved'
+                       ), '[]'::json) AS offsite_rows,
+                       (
+                           SELECT c.status
+                           FROM attendance_correction_requests c
+                           WHERE c.employee_id = ? AND c.attendance_date = ?
+                           ORDER BY c.correction_id DESC LIMIT 1
+                       ) AS correction_status""",
+                (
+                    attendance["attendance_id"],
+                    attendance["employee_id"], attendance["attendance_date"],
+                    attendance["employee_id"], attendance["attendance_date"],
+                ),
+            ).fetchone()
+            movements = related_rows["movements"]
             first_check_in = datetime.fromisoformat(attendance["check_in"])
             final_checkout = (
                 datetime.fromisoformat(attendance["check_out"])
@@ -2022,12 +2048,7 @@ def reconcile_daily_attendance_summaries(
                 max(0, (end - start).total_seconds())
                 for start, end in intervals
             )
-            offsite_rows = db.execute(
-                """SELECT departure_time, return_time FROM offsite_meeting_records
-                   WHERE employee_id = ? AND attendance_date = ?
-                     AND status = 'approved'""",
-                (attendance["employee_id"], attendance["attendance_date"]),
-            ).fetchall()
+            offsite_rows = related_rows["offsite_rows"]
             offsite_intervals = []
             for offsite in offsite_rows:
                 if not offsite["return_time"]:
@@ -2067,15 +2088,7 @@ def reconcile_daily_attendance_summaries(
             else:
                 summary_status = "ABSENT"
                 verification_status = "none"
-            correction_status = "none"
-            correction = db.execute(
-                """SELECT status FROM attendance_correction_requests
-                   WHERE employee_id = ? AND attendance_date = ?
-                   ORDER BY correction_id DESC LIMIT 1""",
-                (attendance["employee_id"], attendance["attendance_date"]),
-            ).fetchone()
-            if correction:
-                correction_status = correction["status"]
+            correction_status = related_rows["correction_status"] or "none"
             punctuality_status = attendance_class["attendance_status"]
             now_text = local_now.isoformat(timespec="seconds")
             db.execute(
