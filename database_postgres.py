@@ -1616,21 +1616,39 @@ def record_attendance(employee_id, action, now=None, timezone_name="Asia/Qatar",
     stamp = local_now.isoformat(timespec="seconds")
     day = local_now.date().isoformat()
     with connection(database_path) as db:
-        employee = db.execute(
-            "SELECT * FROM employees WHERE employee_id = ?", (employee_id,)
-        ).fetchone()
-        if employee is None:
-            raise LookupError("Employee not found.")
-        if employee["status"] != "active":
-            raise PermissionError("Inactive employees cannot record attendance.")
         if action == "check_in":
-            shift = db.execute(
-                """SELECT s.* FROM shifts s JOIN employees e ON e.shift_id = s.shift_id
-                   WHERE e.employee_id = ? AND s.active = 1""",
+            employee = db.execute(
+                """SELECT e.*,
+                          s.shift_id AS attendance_shift_id,
+                          s.start_time AS attendance_shift_start_time,
+                          s.end_time AS attendance_shift_end_time,
+                          s.grace_period_minutes AS attendance_shift_grace_period_minutes
+                   FROM employees e
+                   LEFT JOIN shifts s ON s.shift_id = e.shift_id AND s.active = 1
+                   WHERE e.employee_id = ?""",
                 (employee_id,),
             ).fetchone()
-            if shift is None:
+            if employee is None:
+                raise LookupError("Employee not found.")
+            if employee["status"] != "active":
+                raise PermissionError("Inactive employees cannot record attendance.")
+            if employee["attendance_shift_id"] is None:
                 raise LookupError("No active shift is configured.")
+            shift = {
+                "shift_id": employee["attendance_shift_id"],
+                "start_time": employee["attendance_shift_start_time"],
+                "end_time": employee["attendance_shift_end_time"],
+                "grace_period_minutes": employee["attendance_shift_grace_period_minutes"],
+            }
+        else:
+            employee = db.execute(
+                "SELECT * FROM employees WHERE employee_id = ?", (employee_id,)
+            ).fetchone()
+            if employee is None:
+                raise LookupError("Employee not found.")
+            if employee["status"] != "active":
+                raise PermissionError("Inactive employees cannot record attendance.")
+        if action == "check_in":
             open_record = db.execute(
                 """SELECT attendance_id FROM attendance
                    WHERE employee_id = ? AND check_out IS NULL LIMIT 1""",
