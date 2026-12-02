@@ -1849,7 +1849,7 @@ def hod_report_export(request: Request, period: Literal["daily", "weekly", "mont
 
 
 @app.post("/recognize")
-def recognize(file: UploadFile = File(...)):
+def recognize(file: UploadFile = File(...), response: Response = None):
     try:
         request_started = time.perf_counter()
         raw_data = file.file.read(MAX_IMAGE_BYTES + 1)
@@ -1864,6 +1864,11 @@ def recognize(file: UploadFile = File(...)):
         decode_ms = (time.perf_counter() - request_started) * 1000
         results = []
         model_started = time.perf_counter()
+        detection_started = time.perf_counter()
+        faces = detect(img)
+        detection_ms = (time.perf_counter() - detection_started) * 1000
+        embedding_ms = 0.0
+        matching_ms = 0.0
         employee_lookup_ms = 0.0
         proof_save_ms = 0.0
         with lock:
@@ -1872,8 +1877,13 @@ def recognize(file: UploadFile = File(...)):
                 for name, expires in list(ACCESS_COOLDOWNS.items()):
                     if expires <= now:
                         ACCESS_COOLDOWNS.pop(name, None)
-            for face in detect(img):
-                name, score = identify(embed(img, face))
+            for face in faces:
+                embedding_started = time.perf_counter()
+                feature = embed(img, face)
+                embedding_ms += (time.perf_counter() - embedding_started) * 1000
+                matching_started = time.perf_counter()
+                name, score = identify(feature)
+                matching_ms += (time.perf_counter() - matching_started) * 1000
                 recognized_at = time.time()
                 reason = access_reason(name)
                 is_supabase = bool(os.environ.get("DATABASE_URL"))
@@ -1940,9 +1950,22 @@ def recognize(file: UploadFile = File(...)):
         total_ms = (time.perf_counter() - request_started) * 1000
         print(
             f"[PERF] /recognize total_ms={total_ms:.1f} decode_ms={decode_ms:.1f} "
-            f"face_model_ms={model_ms:.1f} employee_lookup_ms={employee_lookup_ms:.1f} "
-            f"proof_save_ms={proof_save_ms:.1f} faces={len(results)}"
+            f"detection_ms={detection_ms:.1f} embedding_ms={embedding_ms:.1f} "
+            f"matching_ms={matching_ms:.1f} face_pipeline_ms={model_ms:.1f} "
+            f"employee_lookup_ms={employee_lookup_ms:.1f} "
+            f"proof_save_ms={proof_save_ms:.1f} faces={len(results)}",
+            flush=True,
         )
+        if response is not None:
+            response.headers["Server-Timing"] = (
+                f"decode;dur={decode_ms:.1f}, "
+                f"detection;dur={detection_ms:.1f}, "
+                f"embedding;dur={embedding_ms:.1f}, "
+                f"matching;dur={matching_ms:.1f}, "
+                f"employee-db;dur={employee_lookup_ms:.1f}, "
+                f"proof;dur={proof_save_ms:.1f}, "
+                f"total;dur={total_ms:.1f}"
+            )
         return {"faces": results}
     
     except Exception as exc:
@@ -1958,11 +1981,13 @@ class Access(BaseModel):
 
 
 @app.post("/access")
-def access(data: Access):
+def access(data: Access, response: Response):
+    request_started = time.perf_counter()
     proof_started = time.perf_counter()
     with lock:
         now = time.time()
         evidence = consume_recognition_proofs(data.proofs)
+        proof_validation_ms = (time.perf_counter() - proof_started) * 1000
         valid_evidence = (
             all(item is not None for item in evidence)
             and len(set(data.proofs)) == 3
@@ -1984,7 +2009,20 @@ def access(data: Access):
     if reason:
         append_entry("entry", "denied", data.name, data.score, "face", reason)
         raise HTTPException(status_code=403, detail=f"Access denied: {reason}.")
+    persistence_started = time.perf_counter()
     append_entry("entry", "granted", data.name, data.score, "face")
+    persistence_ms = (time.perf_counter() - persistence_started) * 1000
+    total_ms = (time.perf_counter() - request_started) * 1000
+    print(
+        f"[PERF] /access total_ms={total_ms:.1f} "
+        f"proof_validation_ms={proof_validation_ms:.1f} "
+        f"persistence_ms={persistence_ms:.1f}",
+        flush=True,
+    )
+    response.headers["Server-Timing"] = (
+        f"proof-validation;dur={proof_validation_ms:.1f}, "
+        f"persistence;dur={persistence_ms:.1f}, total;dur={total_ms:.1f}"
+    )
     return {"ok": True}
 
 
