@@ -103,9 +103,26 @@ HOD_LOGIN_LOCKOUTS = {}
 
 def detect(img):
     h, w = img.shape[:2]
-    detector.setInputSize((w, h))
-    _, faces = detector.detect(img)
-    return faces if faces is not None else []
+    # Run YuNet on a smaller copy to reduce per-frame detection cost. Scale
+    # all five landmarks and the bounding box back to original image pixels so
+    # embedding and anti-spoof checks still use the full-resolution frame.
+    detection_scale = min(1.0, 480 / max(w, h))
+    if detection_scale < 1.0:
+        detection_img = cv2.resize(
+            img,
+            (max(1, int(round(w * detection_scale))),
+             max(1, int(round(h * detection_scale)))),
+            interpolation=cv2.INTER_AREA,
+        )
+    else:
+        detection_img = img
+    detector.setInputSize((detection_img.shape[1], detection_img.shape[0]))
+    _, faces = detector.detect(detection_img)
+    if faces is None:
+        return []
+    if detection_scale < 1.0:
+        faces[:, :14] /= detection_scale
+    return faces
 
 
 def embed(img, face):
