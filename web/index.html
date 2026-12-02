@@ -46,6 +46,18 @@
     color: #aab8ca; background: transparent; font-size: 13px; font-weight: 600; transition: .15s ease; }
   #navigation button:hover { color: var(--text); background: var(--surface-raised); }
   #navigation button[aria-current="page"] { border-color: #35537a; color: #d7e8ff; background: #1b2c43; }
+  #navigation .nav-group { width: 100%; border: 1px solid transparent; border-radius: 10px; }
+  #navigation .nav-group[open] { border-color: #202e42; background: rgb(20 31 47 / 48%); }
+  #navigation .nav-group > summary { display: flex; min-height: 42px; align-items: center; justify-content: space-between;
+    gap: 10px; padding: 0 12px; border-radius: 9px; color: #9eafc4; cursor: pointer;
+    font-size: 12px; font-weight: 750; letter-spacing: .045em; list-style: none; }
+  #navigation .nav-group > summary::-webkit-details-marker { display: none; }
+  #navigation .nav-group > summary::after { content: "+"; color: #7897bd; font-size: 16px; }
+  #navigation .nav-group[open] > summary::after { content: "−"; }
+  #navigation .nav-items { display: grid; gap: 3px; padding: 0 6px 7px; }
+  #navigation .nav-items button { min-height: 39px; padding: 8px 10px 8px 14px; font-size: 12px; }
+  #navigation > #home-nav { margin-bottom: 5px; }
+  #navigation .nav-group[hidden] { display: none; }
   #navigation { position: fixed; z-index: 4; top: 72px; bottom: auto; left: 0; width: 238px;
     height: calc(100vh - 72px); height: calc(100dvh - 72px);
     display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start;
@@ -528,18 +540,43 @@
   </div>
   <nav id="navigation" aria-label="Main navigation">
     <button id="home-nav" data-view="home" type="button" aria-current="page">Dashboard</button>
-    <button id="employees-nav" data-view="employees" type="button">Employee Management</button>
-    <button id="attendance-nav" data-view="attendance" type="button">Attendance Records</button>
-    <button id="daily-attendance-nav" data-view="daily-attendance" type="button">Daily Attendance</button>
-    <button id="clock-nav" data-view="clock" type="button">Check-in / Check-out</button>
-    <button id="shifts-nav" data-view="shifts" type="button">Shift Management</button>
-    <button id="leave-nav" data-view="leave" type="button">Leave Management</button>
-    <button id="reports-nav" data-view="reports" type="button">Reports &amp; Analytics</button>
-    <button id="chatbot-nav" data-view="chatbot" type="button">AI Attendance Assistant</button>
-    <button id="camera-settings-nav" data-view="camera-settings" type="button">Camera Settings</button>
-    <button id="system-settings-nav" data-view="system-settings" type="button">System Settings</button>
-    <button id="employee-nav" data-view="employee" type="button">Employee Login</button>
-    <button id="hod-nav" data-view="hod" type="button">HOD Login</button>
+    <details class="nav-group" open>
+      <summary>Attendance</summary>
+      <div class="nav-items">
+        <button id="clock-nav" data-view="clock" type="button">Check-in / Check-out</button>
+        <button id="daily-attendance-nav" data-view="daily-attendance" type="button">Daily Attendance</button>
+        <button id="attendance-nav" data-view="attendance" type="button">Attendance Records</button>
+        <button id="reports-nav" data-view="reports" type="button">Reports &amp; Analytics</button>
+      </div>
+    </details>
+    <details class="nav-group">
+      <summary>People</summary>
+      <div class="nav-items">
+        <button id="employees-nav" data-view="employees" type="button">Employee Management</button>
+        <button id="leave-nav" data-view="leave" type="button">Leave Management</button>
+      </div>
+    </details>
+    <details class="nav-group">
+      <summary>Operations</summary>
+      <div class="nav-items">
+        <button id="shifts-nav" data-view="shifts" type="button">Shift Management</button>
+        <button id="chatbot-nav" data-view="chatbot" type="button">AI Attendance Assistant</button>
+      </div>
+    </details>
+    <details class="nav-group">
+      <summary>Settings</summary>
+      <div class="nav-items">
+        <button id="camera-settings-nav" data-view="camera-settings" type="button">Camera Settings</button>
+        <button id="system-settings-nav" data-view="system-settings" type="button">System Settings</button>
+      </div>
+    </details>
+    <details class="nav-group">
+      <summary>Portals</summary>
+      <div class="nav-items">
+        <button id="employee-nav" data-view="employee" type="button">Employee Login</button>
+        <button id="hod-nav" data-view="hod" type="button">HOD Login</button>
+      </div>
+    </details>
   </nav>
 </header>
 <main id="home-view" class="page-view">
@@ -3980,6 +4017,8 @@ async function showView(view) {
 
 for (const button of document.querySelectorAll('#navigation [data-view]')) {
   button.addEventListener('click', () => {
+    const group = button.closest('.nav-group');
+    if (group) group.open = true;
     showView(button.dataset.view).catch(error => {
       const target = document.querySelector(`#${button.dataset.view}-view .status-note`);
       if (target) target.textContent = error.message;
