@@ -3749,19 +3749,30 @@ def chatbot_message(data: ChatbotQuestion, request: Request):
     if not question:
         raise HTTPException(status_code=400, detail="Enter a question.")
     session_key = chatbot_session_key(request)
-    context = attendance_db.chatbot_context(session_key)
-    result = chatbot_service.answer_question(question, context)
-    attendance_db.save_chatbot_turn(
-        session_key, question, result["answer"], result["context"],
-        photos=result.get("photos", []),
-    )
-    return {
-        "answer": result["answer"],
-        "report": result["report"],
-        "status": result["status"],
-        "photos": result.get("photos", []),
-        "history": attendance_db.chatbot_history(session_key),
-    }
+    try:
+        context = attendance_db.chatbot_context(session_key)
+        result = chatbot_service.answer_question(question, context)
+        attendance_db.save_chatbot_turn(
+            session_key, question, result["answer"], result["context"],
+            photos=result.get("photos", []),
+        )
+        history = attendance_db.chatbot_history(session_key)
+        return {
+            "answer": result["answer"],
+            "report": result["report"],
+            "status": result["status"],
+            "photos": result.get("photos", []),
+            "history": history,
+        }
+    except HTTPException:
+        raise
+    except Exception:
+        import traceback
+        print("CHATBOT_MESSAGE_FAILURE\\n" + traceback.format_exc(), flush=True)
+        raise HTTPException(
+            status_code=500,
+            detail="The AI Attendance Assistant encountered a server error. Please try again; the error has been logged for diagnosis.",
+        )
 
 
 @app.get("/api/chatbot/report")
