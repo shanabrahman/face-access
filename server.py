@@ -1849,7 +1849,7 @@ def hod_report_export(request: Request, period: Literal["daily", "weekly", "mont
 
 
 @app.post("/recognize")
-def recognize(file: UploadFile = File(...), response: Response):
+def recognize(response: Response, file: UploadFile = File(...)):
     try:
         request_started = time.perf_counter()
         raw_data = file.file.read(MAX_IMAGE_BYTES + 1)
