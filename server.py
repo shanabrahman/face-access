@@ -1876,8 +1876,44 @@ def recognize(file: UploadFile = File(...)):
                 name, score = identify(embed(img, face))
                 recognized_at = time.time()
                 reason = access_reason(name)
-                cooldown_remaining = access_cooldown_remaining(name, now)
+                is_supabase = bool(os.environ.get("DATABASE_URL"))
+                active_known_employee = (
+                    name != "Unknown"
+                    and STAFF_META.get(name, default_meta()).get("active", True)
+                )
+                # Active known employees always receive a fresh proof, even while
+                # cooling down; calculate cooldown from the same SQL round trip.
+                should_issue_proof = reason is None or active_known_employee
                 x, y, w, h = [int(v) for v in face[:4]]
+                employee_lookup_started = time.perf_counter()
+                proof_started = time.perf_counter()
+                if name != "Unknown" and is_supabase and should_issue_proof:
+                    token = secrets.token_urlsafe(24)
+                    proof = (name, round(score, 3), time.time() + 30, recognized_at)
+                    employee = attendance_db.employee_by_face_name_with_proof(
+                        name, token, {
+                            "name": proof[0], "score": proof[1],
+                            "expires": proof[2], "recognized_at": proof[3],
+                        }
+                    )
+                    latest_access = employee.get("latest_access_time") if employee else None
+                    if latest_access:
+                        if isinstance(latest_access, str):
+                            latest_access = datetime.fromisoformat(latest_access)
+                        cooldown_remaining = max(
+                            0.0,
+                            (latest_access.timestamp() + ACCESS_COOLDOWN_SECONDS) - now,
+                        )
+                    else:
+                        cooldown_remaining = 0.0
+                    result_proof = token
+                    proof_save_ms += (time.perf_counter() - proof_started) * 1000
+                else:
+                    cooldown_remaining = access_cooldown_remaining(name, now)
+                    employee = attendance_db.employee_by_face_name(name) if name != "Unknown" else None
+                    result_proof = issue_recognition_proof(name, score, recognized_at) if should_issue_proof else None
+                    if result_proof:
+                        proof_save_ms += (time.perf_counter() - proof_started) * 1000
                 result = {
                     "name": name,
                     "score": round(score, 3),
@@ -1890,31 +1926,8 @@ def recognize(file: UploadFile = File(...)):
                     "liveness_status": "photo_check_required",
                     "box": [x, y, w, h],
                 }
-                should_issue_proof = (
-                    (reason is None and cooldown_remaining == 0)
-                    or (
-                        name != "Unknown"
-                        and STAFF_META.get(name, default_meta()).get("active", True)
-                    )
-                )
-                employee_lookup_started = time.perf_counter()
-                proof_started = time.perf_counter()
-                if name != "Unknown" and os.environ.get("DATABASE_URL") and should_issue_proof:
-                    token = secrets.token_urlsafe(24)
-                    proof = (name, round(score, 3), time.time() + 30, recognized_at)
-                    employee = attendance_db.employee_by_face_name_with_proof(
-                        name, token, {
-                            "name": proof[0], "score": proof[1],
-                            "expires": proof[2], "recognized_at": proof[3],
-                        }
-                    )
-                    result["proof"] = token
-                    proof_save_ms += (time.perf_counter() - proof_started) * 1000
-                else:
-                    employee = attendance_db.employee_by_face_name(name) if name != "Unknown" else None
-                    if should_issue_proof:
-                        result["proof"] = issue_recognition_proof(name, score, recognized_at)
-                        proof_save_ms += (time.perf_counter() - proof_started) * 1000
+                if result_proof:
+                    result["proof"] = result_proof
                 employee_lookup_ms += (time.perf_counter() - employee_lookup_started) * 1000
                 result["employee_id"] = employee["employee_id"] if employee else ""
                 result["attendance_allowed"] = bool(
